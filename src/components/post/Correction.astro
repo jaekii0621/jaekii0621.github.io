@@ -1,0 +1,30 @@
+---
+/**
+ * 내 답 카드. 처음에 답한 문장과, 무엇을 착각했고 그게 어떤 개념인지를 한 상자에 나눠 보여 준다.
+ *
+ * MDX에서:
+ *   import Correction from '../../components/post/Correction.astro';
+ *   <Correction>
+ *     <p slot="answer">처음에 답한 문장</p>
+ *     <p slot="mistake">무엇을 착각했는지</p>
+ *     <p slot="concept">그게 어떤 개념인지</p>
+ *   </Correction>
+ */
+---
+
+<aside class="correction" aria-label="내 답과 착각, 개념">
+	<div class="correction-answer">
+		<span class="correction-label">내 답</span>
+		<div class="correction-text"><slot name="answer" /></div>
+	</div>
+	<div class="correction-fix">
+		<div class="correction-row">
+			<span class="correction-key">착각</span>
+			<div class="correction-text"><slot name="mistake" /></div>
+		</div>
+		<div class="correction-row">
+			<span class="correction-key">개념</span>
+			<div class="correction-text"><slot name="concept" /></div>
+		</div>
+	</div>
+</aside>

@@ -1,0 +1,37 @@
+---
+/**
+ * 본문 속 용어. 누르면 설명 팝업이 뜬다(HTML popover, 스크립트 없음).
+ * 바깥을 누르거나 Esc를 누르면 닫힌다.
+ *
+ * MDX에서:
+ *   import Term from '../../components/post/Term.astro';
+ *   <Term term="HTTP 요청">프로그램이 서버에 보내는 메시지다.</Term>
+ *   <Term term="HTTP 요청" label="요청">…</Term>   (본문에는 label을 보여 줄 때)
+ */
+interface Props {
+	/** 팝업 제목으로 쓸 용어 */
+	term: string;
+	/** 본문에 보일 글자. 없으면 term */
+	label?: string;
+}
+
+const { term, label = term } = Astro.props;
+const id = `term-${Math.random().toString(36).slice(2, 9)}`;
+---
+
+<button type="button" class="term" popovertarget={id} aria-haspopup="dialog">{label}</button><span
+	id={id}
+	popover
+	class="term-pop"
+	role="dialog"
+	aria-label={`용어: ${term}`}
+	><span class="term-pop-head"
+		><span class="term-pop-label">용어</span><strong class="term-pop-title">{term}</strong><button
+			type="button"
+			class="term-pop-close"
+			popovertarget={id}
+			popovertargetaction="hide"
+			aria-label="닫기">×</button
+		></span
+	><span class="term-pop-body"><slot /></span></span
+>

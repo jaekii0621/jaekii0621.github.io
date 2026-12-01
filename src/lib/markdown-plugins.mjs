@@ -165,10 +165,8 @@ export const calloutBoxes = {
 					type: 'element',
 					tagName: 'div',
 					properties: { className: ['callout', 'callout-key'] },
-					children: [
-						{ type: 'element', tagName: 'span', properties: { className: ['callout-dot'], ariaHidden: 'true' }, children: [] },
-						{ type: 'element', tagName: 'div', properties: { className: ['callout-body'] }, children: body },
-					],
+					// 핵심 상자는 점 표시 없이 회색 상자만 쓴다(2026-12-01 사용자 결정)
+					children: [{ type: 'element', tagName: 'div', properties: { className: ['callout-body'] }, children: body }],
 				});
 				return;
 			}
