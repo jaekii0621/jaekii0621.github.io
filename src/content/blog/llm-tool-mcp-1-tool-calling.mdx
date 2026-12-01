@@ -1,0 +1,297 @@
+---
+title: 'Tool & MCP 1편: Tool Calling과 Requests'
+description: 'Function Calling에서 모델은 도구를 직접 실행하지 않고 제안서만 쓴다는 것을 실제 실행 결과로 따라가며 정리한다.'
+category: 'AI/LLM'
+pubDate: '2026-12-01'
+series: llm-tool-mcp
+seriesOrder: 1
+env: ['Python 3.11.9', 'openai 3.58.0', 'gpt-4o-mini-2024-07-18', 'requests 2.34.2']
+---
+
+import Term from '../../components/post/Term.astro';
+import Correction from '../../components/post/Correction.astro';
+
+## 모델은 오늘 날씨를 모른다
+
+LLM은 학습한 데이터를 바탕으로 질문에 이어질 가능성이 가장 높은 텍스트를 만들어 내는 모델이다. 학습 데이터는 특정 시점에서 끊기고, 이 시점을 <Term term="지식 마감일(knowledge cutoff)" label="지식 마감일">학습 데이터가 끝나는 시점이다. 영어로는 knowledge cutoff라고 하고, 모델마다 다르다.</Term>이라고 한다. 그 뒤에 일어난 일은 따로 알려 주지 않으면 모델은 모른다. "오늘 서울 날씨"는 매일 업데이트되는 정보라서 학습만으로는 답할 수 없다.
+
+모델은 오늘이 며칠인지도 모른다. 웹 검색 도구를 달고 "내일 서울 날씨 어때?"라고 물었을 때 모델이 만든 검색어는 다음과 같았다.
+
+```output
+[0] {"type": "web_search_call", "status": "completed", "action": "ActionSearch(type='search', queries=['서울 날씨 2023년 10월 11일'], query='서울 날씨 2023년 10월 11일', sources=None)"}
+```
+
+<div class="aside-note">
+
+실제로 이 요청을 보낸 날은 2026년 12월 1일이다. 모델은 "내일"을 자기가 짐작한 날짜로 바꿔 검색했다. 짐작이 학습 시점 근처에 머문 것으로 보인다(추정).
+
+</div>
+
+사람도 오늘 날씨를 외워서 알지 않는다. 날씨 앱을 열어 확인한다. 모델에게 날씨 앱 역할을 해 주는 것이 도구(tool)다. 이 편에서는 모델이 도구를 어떻게 쓰는지, 그리고 그 도구 안에서 외부 API를 부르는 HTTP 요청이 어디에 들어가는지를 정리한다.
+
+## Tool Call은 실행이 아니라 요청이다
+
+처음에 나는 <Term term="Tool Call">**Tool**은 모델이 바깥의 기능이나 데이터에 닿도록 이어 주는 장치다. 웹 검색, DB 조회, API 호출이 모두 Tool이 될 수 있다. **Tool Call**은 모델이 Tool을 써 달라고 **요청**하는 것이다.</Term>을 이렇게 이해했다.
+
+<Correction>
+  <p slot="answer">Tool Call의 주체: "모델이 직접 밖으로 나가 tool이 주는 JSON 정보를 가져오는 행위"로 이해했다.</p>
+  <p slot="mistake">모델이 직접 밖에 나가 정보를 가져온다고 봤다. 내가 말한 JSON은 tool이 주는 정보가 아니라 모델이 쓴 제안서다.</p>
+  <p slot="concept">Tool Call은 실행이 아니라 **요청**이다. 모델은 함수 이름과 인자를 JSON으로 적은 제안서만 쓰고, 실행은 개발자 코드가 한다.</p>
+</Correction>
+
+모델은 밖으로 나가지 않는다. 모델이 하는 일은 "이 문제를 풀려면 이 함수를 이 인자로 불러 주세요"라는 제안서를 쓰는 것까지다. 제안서에는 함수 이름과 인자가 JSON으로 적혀 있다.
+
+제안서를 받아 함수를 실제로 실행하는 것은 **개발자의 코드**다. 실행 결과는 다시 모델에게 건네야 하고, 이 글의 예제에서는 `str(result)`로 바꿔 문자열로 보낸다. 제안서라는 비유가 맞지 않는 곳도 여기다. 제안서를 낸 사람은 보통 결과를 기다리거나 찾아가지만, 모델은 제안서를 낸 뒤 아무것도 하지 않는다. 결과를 들고 모델을 한 번 더 부르는 일은 개발자 몫이다. 이 두 번째 호출은 [4절](#첫-호출의-output_text는-비어-있고-두-번째-호출이-답을-만든다)에서 코드로 본다.
+
+Tool은 누가 실행하느냐에 따라 두 가지로 나뉜다.
+
+| 구분 | Function (직접 정의한 함수) | Built-in (OpenAI가 만들어 둔 도구) |
+|---|---|---|
+| 실행하는 곳 | 개발자의 코드 | OpenAI 서버 |
+| 쓸 수 있는 도구 | 개발자가 정의한 아무 함수(사내 DB, 사내 API 등) | 웹 검색, 파일 검색, 코드 실행 등 정해진 도구 |
+| 설정 | 함수 이름, 설명, 인자 형식을 직접 적는다 | `{"type": "web_search"}`처럼 한 줄로 단다 |
+| 바꿀 수 있는 범위 | 마음대로 | OpenAI가 정한 범위 안에서만 |
+
+<div class="aside-note">
+
+이 편은 Function부터 다루고, Built-in은 [5절](#built-in-tool은-개발자-루프를-없앤다)에서 짧게 비교한다.
+
+</div>
+
+## 모델은 description을 읽고 도구를 고른다
+
+모델에게 도구를 알려 줄 때는 <Term term="JSON Schema">JSON 데이터가 어떤 모양이어야 하는지, 즉 어떤 키가 있고 각 값이 어떤 타입인지를 적는 표준 형식이다. tool 정의의 `parameters`가 이 형식으로 쓰인다.</Term>라는 정해진 양식으로 적는다. 이 글에서 계속 쓸 날씨 도구는 다음과 같다.
+
+```python
+tools = [
+    {
+        "type": "function",
+        "name": "get_weather",  # 도구 이름
+        "description": "특정 도시의 현재 날씨를 알려준다.",
+        "parameters": {  # 받을 인자의 형식
+            "type": "object",
+            "properties": {  # 인자 목록
+                "city": {"type": "string", "description": "날씨를 조회할 도시 이름, 예: '서울'"}
+            },
+            "required": ["city"],  # 꼭 받아야 하는 인자
+            "additionalProperties": False,  # city 말고 다른 인자는 받지 않는다
+        },
+    }
+]
+```
+
+> **모델은 함수 안의 코드를 읽지 않는다.** 도구의 이름, 설명(description), 인자 정보만 보고 이 도구를 쓸지 정한다.
+
+그래서 description이 가장 중요하다. 좋은 description은 이 도구가 **무엇을 하는지**와 **언제 쓰는지**를 함께 적는다. `recommend(x)`에 "추천합니다."라고만 적으면 모델은 무엇을 추천하는지도, 언제 불러야 하는지도 알 수 없다. `recommend_activity(weather)`에 "날씨에 맞는 활동을 추천합니다. 날씨를 확인한 뒤 할 일을 결정할 때 사용합니다."라고 적으면 둘 다 알 수 있다.
+
+## 첫 호출의 output_text는 비어 있고, 두 번째 호출이 답을 만든다
+
+[3절](#모델은-description을-읽고-도구를-고른다)의 `tools`를 달고 "서울 날씨는 어때?"라고 물으면 모델은 답 대신 제안서를 돌려준다.
+
+```python
+input_list = [{"role": "user", "content": "서울 날씨는 어때?"}]
+response = client.responses.create(model="gpt-4o-mini", tools=tools, input=input_list)
+```
+
+응답의 `output_text`와 `output` 항목을 찍어 보면 다음과 같다.
+
+```output
+output_text: ''
+output items:
+  [0] {"type": "function_call", "name": "get_weather", "arguments": "{\"city\":\"서울\"}", "call_id": "call_btCSIi44j5xcoFtTKwC8UVJe", "status": "completed"}
+```
+
+`output_text`는 빈 문자열이고, `output`에는 `function_call` 항목 하나만 있다. 이 항목이 [2절](#tool-call은-실행이-아니라-요청이다)에서 말한 제안서다. `get_weather`를 `{"city":"서울"}`로 불러 달라는 내용이고, `call_id`는 이 제안서의 번호다. 모델은 아직 날씨를 모르니 답을 쓸 수 없다.
+
+최종 답이 나오기까지의 과정을 처음에는 이렇게 생각했다.
+
+<Correction>
+  <p slot="answer">"코드가 툴을 실행해 답을 가져온다"라고만 생각했다.</p>
+  <p slot="mistake">함수 실행 결과가 곧 최종 답이라고 봤다. 실행 결과를 모델에 다시 보내는 두 번째 호출이 빠졌다.</p>
+  <p slot="concept">함수가 주는 것은 `{'city': '서울', 'temperature': 34}` 같은 재료이고, 문장으로 된 답은 모델이 만든다. 그래서 결과를 `call_id`로 짝지어 모델을 한 번 더 불러야 한다.</p>
+</Correction>
+
+사용자, 개발자 코드, 모델이 주고받는 것을 그리면 다음과 같다.
+
+![Function Calling에서 사용자, 개발자 코드, 모델이 주고받는 것. 개발자 코드가 질문과 tools 목록을 모델에 보내면 모델은 function_call을 돌려준다. 개발자 코드가 get_weather를 실행하고, 질문과 function_call, 실행 결과를 다시 보내면 모델이 최종 답을 만든다. 모델 호출은 두 번이다.](../../assets/llm-tool-mcp/part1-fig-a.png)
+
+모델 호출은 ①과 ④, 두 번이다. 그 사이의 ③은 모델이 아니라 개발자 코드가 한다. 코드로 옮기면 다음과 같다. `get_weather`는 실제 날씨 API 대신 정해진 값을 돌려주는 모의 함수다.
+
+```python
+def get_weather(city):
+    cities = {"서울": 34, "인천": 32, "성수": 31, "판교": 35}
+    return {"city": city, "temperature": cities[city]}
+
+input_list += response.output  # 모델의 function_call 항목을 대화에 덧붙인다
+for item in response.output:
+    if item.type == "function_call":
+        args = json.loads(item.arguments)  # 인자는 문자열로 온다
+        result = get_weather(**args)
+        input_list.append({
+            "type": "function_call_output",
+            "call_id": item.call_id,   # 어느 제안서에 대한 결과인지
+            "output": str(result),
+        })
+
+response2 = client.responses.create(model="gpt-4o-mini", tools=tools, input=input_list)
+```
+
+단계마다 값을 찍어 보면 다음과 같다(찍는 코드는 생략했다).
+
+```output
+type(item.arguments): str
+get_weather(**{'city': '서울'}) -> {'city': '서울', 'temperature': 34}
+input 항목 종류: ['message:user', 'function_call', 'function_call_output']
+output_text: '서울의 현재 온도는 34도입니다. 더운 날씨에 대비하세요!'
+```
+
+두 번째 호출에서 챙길 것은 세 가지다.
+
+- **인자는 문자열이다.** `item.arguments`는 dict가 아니라 JSON 문자열이라서 `json.loads`로 바꿔야 함수에 넘길 수 있다.
+- **결과는 call_id로 짝짓는다.** `function_call_output`에 같은 `call_id`를 적어야 모델이 어느 제안서의 결과인지 안다.
+- **원래 질문도 함께 보낸다.** 두 번째 호출의 `input`은 사용자 질문, `function_call`, `function_call_output` 세 항목이다. OpenAI 공식 문서도 tool 정의, 원래 프롬프트, 모델의 tool call, tool call 결과를 모두 다시 보내라고 설명한다([Function calling](https://developers.openai.com/api/docs/guides/function-calling)). 질문을 빼고 `function_call`과 결과만 보내는 예제도 있는데, 그렇게 하면 어떻게 되는지는 문서에 없고 직접 확인하지도 않았다.
+
+<div class="aside-note">
+
+목록을 직접 이어 붙이지 않고 `previous_response_id`로 이전 응답을 이어 주는 방법도 있다. 이 방법은 2편에서 MCP와 함께 본다.
+
+</div>
+
+## Built-in tool은 개발자 루프를 없앤다
+
+Built-in tool은 OpenAI가 만들어 서버에 올려 둔 도구다. 웹 검색 도구를 달고 물으면 `create`를 한 번만 불러도 답이 나온다.
+
+```python
+response = client.responses.create(
+    model="gpt-4o-mini",
+    input="내일 서울 날씨 어때?",
+    tools=[{"type": "web_search"}],
+)
+```
+
+응답의 `output` 항목을 찍어 보면 다음과 같다.
+
+```output
+output items:
+  [0] {"type": "web_search_call", "status": "completed", "action": "ActionSearch(type='search', queries=['서울 날씨 2023년 10월 11일'], query='서울 날씨 2023년 10월 11일', sources=None)"}
+  [1] {"type": "message", "status": "completed"}
+```
+
+`output`에 `function_call`이 없다. 대신 검색을 이미 마쳤다는 기록(`web_search_call`)과 최종 답(`message`)이 함께 들어 있다. `output_text`에는 출처 링크가 붙은 날씨 답이 바로 나왔다. [1절](#모델은-오늘-날씨를-모른다)에서 본 엉뚱한 검색어도 이 기록에 남은 것이다.
+
+[4절](#첫-호출의-output_text는-비어-있고-두-번째-호출이-답을-만든다)의 그림과 비교하면 개발자 코드에서 사라진 것이 많다. 인자 파싱, 함수 실행, `function_call_output` 포장, 두 번째 호출이 모두 없다. 검색을 실행하는 것이 개발자 코드가 아니라 OpenAI 서버이기 때문이다. 결과를 모델에 다시 넣는 일도 서버 안에서 끝난다.
+
+<div class="aside-note">
+
+대신 잃는 것도 있다. OpenAI가 정해 둔 도구만 쓸 수 있고 동작을 바꿀 수 없다. OpenAI 서버에 기대야 하고, 도구 사용에 비용이 따로 붙을 수 있다.
+
+</div>
+
+> **누가 도구를 실행하느냐에 따라 개발자 루프가 생기기도 하고 사라지기도 한다.** Function은 개발자 코드가 실행하므로 루프가 있고, Built-in은 OpenAI 서버가 실행하므로 루프가 없다. 3편의 Remote MCP도 같은 원리로 설명되고, 3편 끝에서 이 그림에 줄을 더해 한데 묶는다.
+
+## HTTP 요청은 모델이 아니라 tool 함수가 보낸다
+
+지금까지의 `get_weather`는 정해진 값을 돌려주는 모의 함수였다. 진짜 날씨를 알려면 날씨 API에 <Term term="HTTP 요청(request)" label="HTTP 요청">프로그램이 서버에 보내는 메시지다. 주소(URL), 하려는 일(메서드, 조회는 GET), 부가 정보(헤더), 보낼 데이터(본문)로 이루어진다. 서버는 **응답**(response)으로 성공·실패를 알리는 숫자(상태 코드), 헤더, 본문을 돌려준다.</Term>을 보내야 한다. 파이썬에서는 `requests` 라이브러리로 보낸다.
+
+이 요청을 누가 보내는지를 처음에는 헷갈렸다.
+
+<Correction>
+  <p slot="answer">requests 코드가 들어가는 위치: "모델이 서버에 요청(제안서)을 보내는 단계"라고 답했다.</p>
+  <p slot="mistake">HTTP 요청(request)과 tool call의 "요청"을 같은 것으로 봤다.</p>
+  <p slot="concept">tool call의 요청은 모델이 개발자 코드에 쓰는 제안서이고, HTTP 요청은 개발자 코드가 외부 API 서버에 보내는 메시지다. 두 "요청"은 오가는 사이가 다르다.</p>
+</Correction>
+
+`requests` 코드는 [4절](#첫-호출의-output_text는-비어-있고-두-번째-호출이-답을-만든다) 그림의 ③, 즉 tool 함수 안에 들어간다.
+
+![tool call의 요청과 HTTP 요청은 다른 두 사이에서 오간다. 모델은 개발자 코드에 function_call을 보낸다. 개발자 코드는 get_weather 함수 안에서 requests.get으로 날씨 API에 HTTP 요청을 보내고 200과 JSON을 받는다. 그 결과를 call_id와 함께 모델에 돌려준다.](../../assets/llm-tool-mcp/part1-fig-b.png)
+
+모의 함수를 실제 API를 부르는 함수로 바꾸면 다음과 같다. 날씨 API는 무료로 쓸 수 있는 Open-Meteo를 썼다.
+
+```python
+CITY_COORDS = {"서울": (37.57, 126.98)}  # 이 예제는 좌표를 미리 정해 둔다
+
+def get_weather(city):
+    lat, lon = CITY_COORDS[city]
+    response = requests.get(
+        "https://api.open-meteo.com/v1/forecast",
+        params={"latitude": lat, "longitude": lon, "current": "temperature_2m"},
+        timeout=10,
+    )
+    print("status_code:", response.status_code)
+    data = response.json()
+    return {"city": city, "temperature": data["current"]["temperature_2m"]}
+
+result = get_weather(**{"city": "서울"})  # 모델이 준 arguments를 json.loads 한 값
+print("function_call_output에 넣을 문자열:", str(result))
+```
+
+```output
+status_code: 200
+function_call_output에 넣을 문자열: {'city': '서울', 'temperature': 10.2}
+```
+
+함수 밖에서 보면 바뀐 것이 없다. 모델은 여전히 `get_weather`를 `{"city":"서울"}`로 불러 달라는 제안서만 쓰고, 개발자 코드는 결과를 `function_call_output`으로 돌려준다. 함수 안에서 HTTP 요청이 나가는지 모의 값을 돌려주는지는 모델이 알 수 없다.
+
+## 200은 본문에 원하는 데이터가 있다는 뜻이 아니다
+
+[6절](#http-요청은-모델이-아니라-tool-함수가-보낸다)의 요청에서 `params`를 빼거나 일부만 보내면 어떻게 될까. 같은 주소에 세 가지로 요청을 보냈다.
+
+```python
+URL = "https://api.open-meteo.com/v1/forecast"
+CASES = [
+    ("1. 파라미터 없음", {}),
+    ("2. latitude만", {"latitude": 37.57}),
+    ("3. latitude, longitude, current", {"latitude": 37.57, "longitude": 126.98, "current": "temperature_2m"}),
+]
+for name, params in CASES:
+    r = requests.get(URL, params=params, timeout=10)
+    # status_code, 헤더, r.text, r.json()을 차례로 찍는다
+```
+
+출력은 경우마다 이야기에 필요한 줄만 옮겼다.
+
+```output
+=== 1. 파라미터 없음
+status_code: 200
+Content-Encoding: deflate
+Content-Length: 8
+text: ''
+json() 실패: JSONDecodeError Expecting value: line 1 column 1 (char 0)
+
+=== 2. latitude만
+status_code: 400
+text: '{"error":true,"reason":"Parameter \'latitude\' and \'longitude\' must have the same number of elements"}'
+
+=== 3. latitude, longitude, current
+status_code: 200
+json(): {'latitude': 37.55, 'longitude': 127.0, 'generationtime_ms': 0.021338462829589844, 'utc_offset_seconds': 0, 'timezone': 'GMT', 'timezone_abbreviation': 'GMT', 'elevation': 37.0, 'current_units': {'time': 'iso8601', 'interval': 'seconds', 'temperature_2m': '°C'}, 'current': {'time': '2026-12-01T06:00', 'interval': 900, 'temperature_2m': 10.2}}
+```
+
+파라미터를 하나도 보내지 않았는데 상태 코드는 200(성공)이다. 그런데 본문은 빈 문자열이라 `json()`이 실패한다. 헤더의 `Content-Length: 8`은 <Term term="deflate">데이터를 압축하는 방식의 하나다. 서버가 본문을 압축해 보내면 헤더의 `Content-Encoding`에 그 방식이 적히고, `requests`는 받은 본문을 자동으로 풀어 준다.</Term>로 압축된 본문의 길이이고, 풀면 아무것도 남지 않는다. 오히려 `latitude`만 보낸 2번이 400과 함께 무엇이 잘못됐는지 알려 준다. 파라미터가 전혀 없을 때 이 서버가 왜 에러 대신 200과 빈 본문을 주는지는 확인하지 못했다.
+
+이 비교를 처음 봤을 때 나는 차이를 이렇게 읽었다.
+
+<Correction>
+  <p slot="answer">파라미터 없는 요청과 파라미터를 붙인 요청의 차이: "파라미터 없는 요청은 요청 코드를 호출했고, 파라미터를 붙인 요청은 tool을 써서 받으려던 값을 출력했다"고 답했다.</p>
+  <p slot="mistake">파라미터를 붙인 요청이 tool을 쓴 것이라고 봤다. 파라미터를 붙인 요청에도 tool은 없다.</p>
+  <p slot="concept">세 요청 모두 tool과 상관없는 그냥 HTTP 요청이다. 1번과 3번의 차이는 `params`를 붙였느냐뿐이다.</p>
+</Correction>
+
+3번은 API 문서가 요구하는 `latitude`, `longitude`, `current`를 모두 보냈기 때문에 원하는 값이 왔다.
+
+> **200은 "요청이 서버에 닿았고 서버가 처리했다"까지만 믿는다.** 원하는 데이터가 본문에 있는지는 본문을 열어 봐야 안다. 필수 파라미터를 빠뜨리면 에러가 날 것 같지만, 이 예처럼 200과 빈 본문이 올 수도 있다.
+
+> **체크:** API를 tool 함수 안에 넣기 전에 문서에서 필수 파라미터를 먼저 확인하고, 상태 코드와 함께 본문이 기대한 모양인지도 확인하자.
+
+## 정리
+
+- 모델은 도구를 직접 실행하지 않는다. 함수 이름과 인자를 적은 제안서(`function_call`)만 쓴다.
+- Function 도구는 개발자 코드가 실행하고, 결과를 `call_id`로 짝지어 원래 질문과 함께 다시 보내야 최종 답이 나온다. Built-in 도구는 OpenAI 서버가 실행하므로 이 과정이 없다.
+- tool call의 요청은 모델과 개발자 코드 사이에서, HTTP 요청은 개발자 코드와 외부 API 사이에서 오간다. `requests` 코드는 tool 함수 안에 들어간다.
+- HTTP 응답의 200은 요청이 처리됐다는 뜻일 뿐이다. 원하는 데이터가 왔는지는 본문으로 확인한다.
+
+<div class="aside-note">
+
+2편에서는 도구를 표준 방식으로 연결하는 MCP를 다루고, `previous_response_id`로 두 번째 호출을 잇는 방법도 본다. 3편에서는 Remote MCP와 Connector를 다룬 뒤, 누가 도구를 실행하느냐에 따라 개발자 루프가 생기고 사라지는 경우를 그림 하나로 묶는다.
+
+</div>
