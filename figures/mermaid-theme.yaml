@@ -1,0 +1,46 @@
+# 블로그 그림(Mermaid) 공통 테마. 모든 .mmd에 앞머리(frontmatter)로 붙여 그린다.
+# 참가자 id 약속: U=사용자(가장 연한 초록), D=개발자 코드, M=모델, X=외부 서버·API(따뜻한 갈색)
+# 색·굵기·간격을 여기서 바꾸면 다시 그릴 때 모든 그림에 함께 적용된다.
+config:
+  look: classic
+  theme: base
+  fontFamily: "'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif"
+  themeVariables:
+    actorBkg: "#dcede2"
+    actorBorder: "#6ba282"
+    actorTextColor: "#21432f"
+    actorLineColor: "#bddcc8"
+    signalColor: "#6ba282"
+    signalTextColor: "#21432f"
+    noteBkgColor: "#bddcc8"
+    noteBorderColor: "#6ba282"
+    noteTextColor: "#21432f"
+  themeCSS: |
+    rect.actor { rx: 12px; ry: 12px; stroke-width: 1.5px; }
+    rect.actor[name="U"] { fill: #f1f7f3; stroke: #bddcc8; }
+    rect.actor[name="D"] { fill: #dcede2; stroke: #6ba282; }
+    rect.actor[name="M"] { fill: #bddcc8; stroke: #6ba282; }
+    rect.actor[name="X"] { fill: #f7efe6; stroke: #c9a27e; }
+    line.actor-line { stroke: #bddcc8; stroke-width: 2px; stroke-dasharray: 4 5; }
+    text.actor, text.actor tspan { font-weight: 700 !important; }
+    .messageText { font-weight: 600 !important; }
+    .noteText, .noteText tspan { font-weight: 700 !important; }
+    rect.note { rx: 10px; ry: 10px; stroke-width: 1.5px; }
+    .messageLine0, .messageLine1 { stroke-width: 2.5px; }
+    line[data-from="U"], line[data-to="U"] { stroke: #98c3a9; }
+    line[data-from="X"], line[data-to="X"] { stroke: #b9875c; }
+  sequence:
+    useMaxWidth: true
+    mirrorActors: false
+    width: 104
+    height: 52
+    actorMargin: 34
+    diagramMarginX: 4
+    diagramMarginY: 8
+    messageMargin: 38
+    actorFontSize: 17
+    actorFontWeight: 700
+    messageFontSize: 16
+    messageFontWeight: 600
+    noteFontSize: 15
+    noteFontWeight: 700

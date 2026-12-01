@@ -287,6 +287,7 @@ drafts/<slug>/
 - 출력과 수치의 근거를 증거 시트와 첨부 노트북·`verify/` 실행 기록에서 찾는다. 근거가 있는데 시트에만 빠졌으면 그 위치를 시트에 채운다. 어디에도 없으면 실행해서 확인하고, 확인할 수 없으면 `<!-- 근거 필요 -->`로 표시한다. 실행하지 않은 값을 실제 결과처럼 썼다면 안티패턴 AP15(지어낸 근거)다([근거 판정](../../../docs/writing/anti-patterns.md))
 - [한국어 정오표](../../../docs/writing/korean-errata.md)에 등록된 유형이 있는가. 정오표의 "적용 원칙"을 따른다. "고치지 않은 것" 표의 결정은 적용 범위 안에서 같은 문맥과 같은 근거로 다시 지적하지 않는다. 문맥이 달라졌거나 새 근거가 있으면 기존 결정과 달라진 조건을 밝히고 재검토를 요청한다
 - 개요의 핵심 주장과 실제로 쓴 내용이 같은가. 달라졌으면 보고한다.
+- [글 형식](../../../docs/writing/house-style.md)의 어투·글 도구·그림 방식을 따랐는가. 정한 방식은 묻지 않고 적용하고 보고에 한 줄로 알린다
 
 ### CP3 검토 요청 형식
 
@@ -394,3 +395,4 @@ drafts/<slug>/
 | [docs/writing/anti-patterns.md](../../../docs/writing/anti-patterns.md) | CP3 자체 점검, CP4 검토 |
 | [references/evidence-sheet.md](references/evidence-sheet.md) | CP1 증거 시트 |
 | [docs/writing/korean-errata.md](../../../docs/writing/korean-errata.md) | CP3 자체 점검, CP4 검토. 사례 추가는 writing-rules-update 스킬 |
+| [docs/writing/house-style.md](../../../docs/writing/house-style.md) | CP2 개요, CP3 섹션 작성, CP4 마무리. 이 블로그의 어투·글 구조·글 도구(용어 팝업, 내 답 카드, 보조 문단, 절 링크)·그림 방법. 여기 정한 방식은 다시 묻지 않고 적용하고, 사용자가 형식을 바꾸면 이 파일을 고친다 |

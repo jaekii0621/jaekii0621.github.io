@@ -1,0 +1,14 @@
+sequenceDiagram
+    accTitle: tool call의 요청과 HTTP 요청은 다른 두 사이에서 오간다
+    accDescr: 모델은 개발자 코드에 function_call을 보낸다. 개발자 코드는 get_weather 함수 안에서 requests.get으로 날씨 API에 HTTP 요청을 보내고 200과 JSON을 받는다. 그 결과를 call_id와 함께 모델에 돌려준다.
+    participant X as 날씨 API<br/>(Open-Meteo)
+    participant D as 개발자 코드
+    participant M as 모델<br/>(OpenAI 서버)
+
+    M-->>D: ② function_call<br/>tool call (제안서)
+    rect rgb(250, 243, 235)
+        Note over X,D: ③ get_weather 함수 안
+        D->>X: HTTP GET 요청<br/>requests.get(...)
+        X-->>D: 200 + JSON<br/>temperature_2m
+    end
+    D->>M: ④ 결과 + call_id<br/>function_call_output

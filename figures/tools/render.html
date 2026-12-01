@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Mermaid 그림 그리기</title>
+<!--
+  figures/ 폴더를 serve.py로 띄운 뒤 이 페이지를 연다.
+    http://127.0.0.1:8766/tools/render.html?f=llm-tool-mcp/part1-fig-a,llm-tool-mcp/part1-fig-b
+  각 .mmd 앞에 ../mermaid-theme.yaml을 앞머리로 붙여 그리고, 결과 SVG를 figures/.out/<이름>.svg로 저장한다.
+  다음 단계: node figures/tools/rasterize.cjs figures/.out/<이름>.svg src/assets/<시리즈>/<이름>.png
+-->
+<body style="margin: 16px; background: #fff; font-family: sans-serif">
+	<p id="status">그리는 중…</p>
+	<div id="out"></div>
+	<script type="module">
+		// 버전을 고정해야 다시 그려도 같은 모양이 나온다(1편 그림은 11.17.2로 그림)
+		import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs';
+		mermaid.initialize({ startOnLoad: false });
+		const names = (new URLSearchParams(location.search).get('f') || '').split(',').filter(Boolean);
+		const theme = await (await fetch('../mermaid-theme.yaml')).text();
+		const log = [];
+		for (const name of names) {
+			const body = await (await fetch(`../${name}.mmd`)).text();
+			const { svg } = await mermaid.render('m' + log.length, `---\n${theme}\n---\n${body}`);
+			const res = await fetch(`/.out/${name}.svg`, { method: 'PUT', body: svg });
+			log.push(`${name}: ${res.status === 201 ? '저장함' : '저장 실패 ' + res.status}`);
+			const box = document.createElement('div');
+			box.innerHTML = `<h3>${name}</h3>` + svg;
+			box.style.width = '520px';
+			document.getElementById('out').append(box);
+		}
+		document.getElementById('status').textContent = log.join(' / ') || '?f= 로 그릴 파일을 적는다';
+		window.done = log;
+	</script>
+</body>

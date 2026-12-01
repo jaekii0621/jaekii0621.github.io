@@ -1,0 +1,14 @@
+sequenceDiagram
+    accTitle: Function Calling에서 사용자, 개발자 코드, 모델이 주고받는 것
+    accDescr: 개발자 코드가 질문과 tools 목록을 모델에 보내면 모델은 function_call을 돌려준다. 개발자 코드가 get_weather를 실행하고, 질문과 function_call, 실행 결과를 다시 보내면 모델이 최종 답을 만든다. 모델 호출은 두 번이다.
+    participant U as 사용자
+    participant D as 개발자 코드
+    participant M as 모델<br/>(OpenAI 서버)
+
+    U->>D: "서울 날씨는 어때?"
+    D->>M: ① 질문 + tools<br/>모델 호출 1
+    M-->>D: ② function_call<br/>get_weather {"city":"서울"}
+    Note over D: ③ get_weather 실행<br/>{'temperature': 34}
+    D->>M: ④ 질문 + call + 결과<br/>모델 호출 2
+    M-->>D: ⑤ 최종 답<br/>"서울의 현재 온도는 34도…"
+    D->>U: 답을 보여 준다
